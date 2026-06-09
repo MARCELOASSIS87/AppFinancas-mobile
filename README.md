@@ -63,7 +63,7 @@ mobile/
 
 3. Set the backend API URL in `src/services/api.js`:
    ```js
-   baseURL: 'http://YOUR_IP:3000/api',
+   baseURL: 'http://YOUR_SERVER_IP:3000/api', // IP or domain of the machine running the backend
    ```
 
 4. Start the development server:
@@ -97,8 +97,6 @@ npm install -g eas-cli
 eas login
 eas build --profile preview --platform android
 ```
-
-EAS project ID: `d5b70349-b106-41cc-a8ce-4406b5121f1b`
 
 ## Available Screens
 
