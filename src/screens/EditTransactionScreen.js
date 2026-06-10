@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,23 +11,22 @@ import {
 } from 'react-native';
 import api from '../services/api';
 
-const CATEGORIAS = ['Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Salário', 'Outros'];
 const METODOS = ['Dinheiro', 'Cartão de Débito', 'Cartão de Crédito', 'Pix', 'Transferência'];
 const STATUS = ['Pago', 'Recebido', 'Pendente'];
 
-function CampoPicker({ label, opcoes, valor, onSelecionar }) {
+function CampoPicker({ label, opcoes, valor, onSelecionar, getLabel = (op) => op, getValue = (op) => op }) {
   return (
     <View style={estilos.grupoLabel}>
       <Text style={estilos.label}>{label}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
         {opcoes.map((op) => (
           <TouchableOpacity
-            key={op}
-            style={[estilos.chip, valor === op && estilos.chipSelecionado]}
-            onPress={() => onSelecionar(op)}
+            key={String(getValue(op))}
+            style={[estilos.chip, valor === getValue(op) && estilos.chipSelecionado]}
+            onPress={() => onSelecionar(getValue(op))}
           >
-            <Text style={[estilos.chipTexto, valor === op && estilos.chipTextoSelecionado]}>
-              {op}
+            <Text style={[estilos.chipTexto, valor === getValue(op) && estilos.chipTextoSelecionado]}>
+              {getLabel(op)}
             </Text>
           </TouchableOpacity>
         ))}
@@ -43,7 +42,8 @@ export default function EditTransactionScreen({ navigation, route }) {
   const [descricao, setDescricao] = useState(transacao.description || '');
   const [valor, setValor] = useState(String(transacao.amount || ''));
   const [data, setData] = useState(dataFormatada);
-  const [categoria, setCategoria] = useState(transacao.category || '');
+  const [categoriaId, setCategoriaId] = useState(transacao.categoryId || transacao.category?.id || null);
+  const [categorias, setCategorias] = useState([]);
   const [metodo, setMetodo] = useState(transacao.paymentMethod || '');
   const [status, setStatus] = useState(transacao.status || '');
   const [tipo, setTipo] = useState(transacao.type || 'expense');
@@ -52,8 +52,20 @@ export default function EditTransactionScreen({ navigation, route }) {
 
   const id = transacao._id || transacao.id;
 
+  useEffect(() => {
+    async function carregarCategorias() {
+      try {
+        const resposta = await api.get('/categories');
+        setCategorias(resposta.data);
+      } catch {
+        Alert.alert('Erro', 'Não foi possível carregar as categorias.');
+      }
+    }
+    carregarCategorias();
+  }, []);
+
   async function handleSalvar() {
-    if (!descricao || !valor || !data || !categoria || !status) {
+    if (!descricao || !valor || !data || !categoriaId || !status) {
       Alert.alert('Atenção', 'Preencha os campos obrigatórios: descrição, valor, data, categoria e status.');
       return;
     }
@@ -68,7 +80,7 @@ export default function EditTransactionScreen({ navigation, route }) {
         description: descricao,
         amount: valorNum,
         date: data,
-        category: categoria,
+        categoryId,
         paymentMethod: metodo,
         status,
         type: tipo,
@@ -129,7 +141,14 @@ export default function EditTransactionScreen({ navigation, route }) {
       <Text style={estilos.label}>Data *</Text>
       <TextInput style={estilos.campo} value={data} onChangeText={setData} placeholder="AAAA-MM-DD" placeholderTextColor="#aaa" />
 
-      <CampoPicker label="Categoria *" opcoes={CATEGORIAS} valor={categoria} onSelecionar={setCategoria} />
+      <CampoPicker
+        label="Categoria *"
+        opcoes={categorias}
+        valor={categoriaId}
+        onSelecionar={setCategoriaId}
+        getLabel={(op) => op.name}
+        getValue={(op) => op.id}
+      />
       <CampoPicker label="Método de Pagamento" opcoes={METODOS} valor={metodo} onSelecionar={setMetodo} />
       <CampoPicker label="Status *" opcoes={STATUS} valor={status} onSelecionar={setStatus} />
 
