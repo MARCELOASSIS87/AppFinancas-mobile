@@ -1,33 +1,40 @@
 import React, { useState, useCallback } from 'react';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  View,
   Text,
-  FlatList,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
+  Surface,
+  IconButton,
+  FAB,
   ActivityIndicator,
-} from 'react-native';
+  useTheme,
+  TouchableRipple,
+} from 'react-native-paper';
 import { useFocusEffect } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
-function formatarMoeda(valor) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
+function formatBRL(valor) {
+  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-function formatarData(data) {
-  return new Date(data).toLocaleDateString('pt-BR');
+function InicialCategoria({ inicial, bgColor, textColor }) {
+  return (
+    <View style={[estilos.inicialContainer, { backgroundColor: bgColor }]}>
+      <Text style={{ color: textColor, fontWeight: 'bold', fontSize: 16 }}>
+        {inicial?.toUpperCase() || '?'}
+      </Text>
+    </View>
+  );
 }
 
 export default function DashboardScreen({ navigation }) {
   const [transacoes, setTransacoes] = useState([]);
-  const [saldo, setSaldo] = useState(0);
   const [carregando, setCarregando] = useState(true);
-  const { logout } = useAuth();
-
-  const mesAtual = new Date().getMonth();
-  const anoAtual = new Date().getFullYear();
+  const { user, logout } = useAuth();
+  const { colors, custom } = useTheme();
+  const insets = useSafeAreaInsets();
 
   useFocusEffect(
     useCallback(() => {
@@ -39,95 +46,196 @@ export default function DashboardScreen({ navigation }) {
     setCarregando(true);
     try {
       const resposta = await api.get('/transactions');
-      const todas = resposta.data;
-
-      const doMes = todas
-        .filter((t) => {
-          const d = new Date(t.date);
-          return d.getMonth() === mesAtual && d.getFullYear() === anoAtual;
-        })
-        .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-      const totalSaldo = todas.reduce((acc, t) => {
-        return acc + (t.type === 'income' ? t.amount : -t.amount);
-      }, 0);
-
-      setTransacoes(doMes);
-      setSaldo(totalSaldo);
-    } catch (erro) {
-      Alert.alert('Erro', 'Não foi possível carregar as transações.');
+      setTransacoes(resposta.data);
+    } catch {
+      setTransacoes([]);
     } finally {
       setCarregando(false);
     }
   }
 
-  function handleLogout() {
-    Alert.alert('Sair', 'Deseja realmente sair?', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sair', style: 'destructive', onPress: logout },
-    ]);
-  }
+  const pagas = transacoes.filter((t) => t.status === 'pago');
+  const pendentes = transacoes.filter((t) => t.status === 'pendente');
 
-  React.useLayoutEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <TouchableOpacity onPress={handleLogout} style={{ marginRight: 16 }}>
-          <Text style={{ color: '#1a237e', fontSize: 14, fontWeight: 'bold' }}>Sair</Text>
-        </TouchableOpacity>
-      ),
-    });
-  }, [navigation]);
+  const saldoAtual = pagas.reduce((acc, t) => {
+    const v = parseFloat(t.amount) || 0;
+    return acc + (t.category?.type === 'receita' ? v : -v);
+  }, 0);
 
-  function renderItem({ item }) {
-    const positivo = item.type === 'income';
+  const aReceber = pendentes
+    .filter((t) => t.category?.type === 'receita')
+    .reduce((acc, t) => acc + (parseFloat(t.amount) || 0), 0);
+
+  const aPagar = pendentes
+    .filter((t) => t.category?.type === 'despesa')
+    .reduce((acc, t) => acc + (parseFloat(t.amount) || 0), 0);
+
+  const sortDesc = (arr) => [...arr].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  const pendentesSorted = sortDesc(pendentes);
+  const pagasSorted = sortDesc(pagas);
+
+  const saldoCor =
+    saldoAtual > 0 ? custom.income : saldoAtual < 0 ? custom.expense : colors.onSurface;
+
+  function renderTransacao(item) {
+    const isReceita = item.category?.type === 'receita';
+    const valorCor = isReceita ? custom.income : custom.expense;
+    const sinal = isReceita ? '+ ' : '- ';
+
     return (
-      <TouchableOpacity
-        style={estilos.item}
+      <TouchableRipple
+        key={item._id || item.id}
         onPress={() => navigation.navigate('EditTransaction', { transacao: item })}
+        rippleColor="rgba(255,255,255,0.08)"
+        style={[estilos.itemWrapper, { backgroundColor: colors.surface }]}
       >
-        <View style={estilos.itemEsquerda}>
-          <Text style={estilos.itemDescricao}>{item.description}</Text>
-          <Text style={estilos.itemCategoria}>{item.category}</Text>
-          <Text style={estilos.itemData}>{formatarData(item.date)}</Text>
+        <View style={estilos.itemRow}>
+          <InicialCategoria
+            inicial={item.category?.name?.charAt(0)}
+            bgColor={colors.surfaceVariant}
+            textColor={colors.onSurfaceVariant}
+          />
+          <View style={estilos.itemTextos}>
+            <Text style={[estilos.itemDescricao, { color: colors.onSurface }]} numberOfLines={1}>
+              {item.description}
+            </Text>
+            <Text
+              style={[estilos.itemSubtitulo, { color: colors.onSurfaceVariant }]}
+              numberOfLines={1}
+            >
+              {item.category?.name || '—'} · {item.recorrente === 'fixo' ? 'Fixo' : 'Variável'}
+            </Text>
+          </View>
+          <Text style={[estilos.itemValor, { color: valorCor }]}>
+            {sinal}{formatBRL(item.amount)}
+          </Text>
         </View>
-        <Text style={[estilos.itemValor, { color: positivo ? '#2e7d32' : '#c62828' }]}>
-          {positivo ? '+' : '-'} {formatarMoeda(Math.abs(item.amount))}
-        </Text>
-      </TouchableOpacity>
+      </TouchableRipple>
     );
   }
 
-  const nomeMes = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-
   return (
-    <View style={estilos.container}>
-      <View style={[estilos.cardSaldo, { backgroundColor: saldo >= 0 ? '#1a237e' : '#b71c1c' }]}>
-        <Text style={estilos.cardLabel}>Saldo Total</Text>
-        <Text style={estilos.cardValor}>{formatarMoeda(saldo)}</Text>
+    <View style={[estilos.container, { backgroundColor: colors.background }]}>
+      <View style={estilos.header}>
+        <Text style={[estilos.headerSaudacao, { color: colors.onSurface }]}>
+          Olá, {user?.name?.split(' ')[0] || 'usuário'}
+        </Text>
+        <IconButton
+          icon="logout"
+          iconColor={colors.onSurfaceVariant}
+          size={22}
+          onPress={logout}
+        />
       </View>
 
-      <Text style={estilos.secaoTitulo}>Transações — {nomeMes}</Text>
-
       {carregando ? (
-        <ActivityIndicator color="#1a237e" style={{ marginTop: 32 }} />
+        <View style={estilos.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
       ) : (
-        <FlatList
-          data={transacoes}
-          keyExtractor={(item) => item._id || item.id}
-          renderItem={renderItem}
-          contentContainerStyle={transacoes.length === 0 && estilos.listaVazia}
-          ListEmptyComponent={
-            <Text style={estilos.semTransacoes}>Nenhuma transação este mês.</Text>
-          }
-        />
+        <ScrollView
+          contentContainerStyle={{ ...estilos.scroll, paddingBottom: insets.bottom + 80 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <Surface
+            style={[estilos.cardPrincipal, { backgroundColor: colors.surface }]}
+            elevation={0}
+          >
+            <Text style={[estilos.cardLabel, { color: colors.onSurfaceVariant }]}>
+              Saldo atual
+            </Text>
+            <Text style={[estilos.cardValor, { color: saldoCor }]}>
+              {formatBRL(saldoAtual)}
+            </Text>
+          </Surface>
+
+          <View style={estilos.miniCardsRow}>
+            <Surface
+              style={[estilos.miniCard, { backgroundColor: colors.surface }]}
+              elevation={0}
+            >
+              <Text style={[estilos.miniCardLabel, { color: colors.onSurfaceVariant }]}>
+                A receber
+              </Text>
+              <Text style={[estilos.miniCardValor, { color: custom.income }]}>
+                {formatBRL(aReceber)}
+              </Text>
+            </Surface>
+            <Surface
+              style={[estilos.miniCard, { backgroundColor: colors.surface }]}
+              elevation={0}
+            >
+              <Text style={[estilos.miniCardLabel, { color: colors.onSurfaceVariant }]}>
+                A pagar
+              </Text>
+              <Text style={[estilos.miniCardValor, { color: custom.expense }]}>
+                {formatBRL(aPagar)}
+              </Text>
+            </Surface>
+          </View>
+
+          {/* Card — Gastos por categoria */}
+          <TouchableRipple
+            onPress={() => navigation.navigate('Categories')}
+            rippleColor="rgba(255,255,255,0.08)"
+            style={[estilos.cardCategoriasWrapper, { backgroundColor: colors.surface }]}
+          >
+            <View style={estilos.cardCategoriasRow}>
+              <View style={estilos.cardCategoriasEsquerda}>
+                <MaterialCommunityIcons
+                  name="chart-donut"
+                  size={22}
+                  color={colors.primary}
+                  style={{ marginRight: 10 }}
+                />
+                <Text style={[estilos.cardCategoriasTexto, { color: colors.onSurface }]}>
+                  Gastos por categoria
+                </Text>
+              </View>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={22}
+                color={colors.onSurfaceVariant}
+              />
+            </View>
+          </TouchableRipple>
+
+          {transacoes.length === 0 ? (
+            <Text style={[estilos.vazioTexto, { color: colors.onSurfaceVariant }]}>
+              Nenhuma transação ainda.{'\n'}Toque no + para começar.
+            </Text>
+          ) : (
+            <>
+              {pendentesSorted.length > 0 && (
+                <View style={estilos.secao}>
+                  <Text style={[estilos.secaoTitulo, { color: colors.onSurfaceVariant }]}>
+                    Pendentes
+                  </Text>
+                  {pendentesSorted.map(renderTransacao)}
+                </View>
+              )}
+              {pagasSorted.length > 0 && (
+                <View style={estilos.secao}>
+                  <Text style={[estilos.secaoTitulo, { color: colors.onSurfaceVariant }]}>
+                    Pagas
+                  </Text>
+                  {pagasSorted.map(renderTransacao)}
+                </View>
+              )}
+            </>
+          )}
+
+          <View style={{ height: 80 }} />
+        </ScrollView>
       )}
 
-      <TouchableOpacity
-        style={estilos.botaoFlutuante}
+      <FAB
+        icon="plus"
+        style={[estilos.fab, { backgroundColor: colors.primary, bottom: insets.bottom + 16 }]}
+        color="#fff"
         onPress={() => navigation.navigate('AddTransaction')}
-      >
-        <Text style={estilos.botaoFlutuanteTexto}>+</Text>
-      </TouchableOpacity>
+      />
     </View>
   );
 }
@@ -135,92 +243,141 @@ export default function DashboardScreen({ navigation }) {
 const estilos = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f6ff',
   },
-  cardSaldo: {
-    margin: 16,
-    borderRadius: 12,
-    padding: 24,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  headerSaudacao: {
+    fontSize: 20,
+    fontWeight: '600',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
   },
+  scroll: {
+    paddingTop: 8,
+    paddingBottom: 16,
+  },
+  cardPrincipal: {
+    marginHorizontal: 16,
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 12,
+  },
   cardLabel: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 14,
+    fontSize: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
     marginBottom: 8,
   },
   cardValor: {
-    color: '#fff',
     fontSize: 32,
     fontWeight: 'bold',
+    letterSpacing: 0.5,
+  },
+  miniCardsRow: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    gap: 12,
+    marginBottom: 24,
+  },
+  miniCard: {
+    flex: 1,
+    borderRadius: 12,
+    padding: 16,
+  },
+  miniCardLabel: {
+    fontSize: 11,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+  },
+  miniCardValor: {
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  secao: {
+    marginBottom: 16,
   },
   secaoTitulo: {
-    color: '#1a237e',
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
     marginHorizontal: 16,
     marginBottom: 8,
-    textTransform: 'capitalize',
   },
-  item: {
-    backgroundColor: '#fff',
+  itemWrapper: {
     marginHorizontal: 16,
     marginBottom: 8,
-    borderRadius: 8,
-    padding: 14,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  itemRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    elevation: 1,
+    padding: 14,
+    gap: 12,
   },
-  itemEsquerda: {
+  inicialContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  itemTextos: {
     flex: 1,
   },
   itemDescricao: {
     fontSize: 15,
-    color: '#1a237e',
-    fontWeight: '600',
+    fontWeight: '500',
+    marginBottom: 2,
   },
-  itemCategoria: {
+  itemSubtitulo: {
     fontSize: 12,
-    color: '#777',
-    marginTop: 2,
-  },
-  itemData: {
-    fontSize: 12,
-    color: '#aaa',
-    marginTop: 2,
   },
   itemValor: {
     fontSize: 15,
     fontWeight: 'bold',
-    marginLeft: 12,
   },
-  listaVazia: {
-    flex: 1,
+  cardCategoriasWrapper: {
+    marginHorizontal: 16,
+    marginVertical: 8,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  cardCategoriasRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
   },
-  semTransacoes: {
+  cardCategoriasEsquerda: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cardCategoriasTexto: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  vazioTexto: {
     textAlign: 'center',
-    color: '#aaa',
     marginTop: 48,
     fontSize: 15,
+    paddingHorizontal: 32,
+    lineHeight: 24,
   },
-  botaoFlutuante: {
+  fab: {
     position: 'absolute',
     bottom: 24,
     right: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#1a237e',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-  },
-  botaoFlutuanteTexto: {
-    color: '#fff',
-    fontSize: 28,
-    lineHeight: 32,
   },
 });

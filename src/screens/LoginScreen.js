@@ -1,33 +1,28 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
-} from 'react-native';
+import { View, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { Text, TextInput, Button, useTheme, ActivityIndicator } from 'react-native-paper';
 import { useAuth } from '../context/AuthContext';
 
-export default function LoginScreen({ navigation }) {
+export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [senhaVisivel, setSenhaVisivel] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
   const { login } = useAuth();
+  const { colors, custom } = useTheme();
 
   async function handleLogin() {
-    if (!email || !senha) {
-      Alert.alert('Atenção', 'Preencha todos os campos.');
+    setErro('');
+    if (!email.trim() || !senha.trim()) {
+      setErro('Preencha todos os campos.');
       return;
     }
     setCarregando(true);
     try {
-      await login(email, senha);
-    } catch (erro) {
-      Alert.alert('Erro', erro.response?.data?.message || 'Não foi possível fazer login.');
+      await login(email.trim(), senha);
+    } catch {
+      setErro('E-mail ou senha incorretos.');
     } finally {
       setCarregando(false);
     }
@@ -35,95 +30,113 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <KeyboardAvoidingView
-      style={estilos.container}
+      style={[estilos.flex, { backgroundColor: colors.background }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={estilos.caixa}>
-        <Text style={estilos.titulo}>Finanças</Text>
-        <Text style={estilos.subtitulo}>Entre na sua conta</Text>
+      <ScrollView
+        contentContainerStyle={estilos.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={estilos.topo}>
+          <Text style={[estilos.titulo, { color: custom.textPrimary }]}>AppFinanças</Text>
+          <Text style={[estilos.subtitulo, { color: custom.textSecondary }]}>
+            Controle financeiro da família
+          </Text>
+        </View>
 
-        <TextInput
-          style={estilos.campo}
-          placeholder="E-mail"
-          placeholderTextColor="#888"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          value={email}
-          onChangeText={setEmail}
-        />
-        <TextInput
-          style={estilos.campo}
-          placeholder="Senha"
-          placeholderTextColor="#888"
-          secureTextEntry
-          value={senha}
-          onChangeText={setSenha}
-        />
+        <View style={estilos.formulario}>
+          <TextInput
+            label="E-mail"
+            value={email}
+            onChangeText={setEmail}
+            mode="outlined"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            left={<TextInput.Icon icon="email-outline" />}
+            style={estilos.campo}
+          />
 
-        <TouchableOpacity style={estilos.botao} onPress={handleLogin} disabled={carregando}>
-          {carregando ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={estilos.textoBotao}>Entrar</Text>
-          )}
-        </TouchableOpacity>
+          <TextInput
+            label="Senha"
+            value={senha}
+            onChangeText={setSenha}
+            mode="outlined"
+            secureTextEntry={!senhaVisivel}
+            left={<TextInput.Icon icon="lock-outline" />}
+            right={
+              <TextInput.Icon
+                icon={senhaVisivel ? 'eye-off-outline' : 'eye-outline'}
+                onPress={() => setSenhaVisivel((v) => !v)}
+              />
+            }
+            style={estilos.campo}
+          />
 
-        <TouchableOpacity onPress={() => navigation.navigate('Register')}>
-          <Text style={estilos.link}>Não tem conta? Cadastre-se</Text>
-        </TouchableOpacity>
-      </View>
+          {erro ? (
+            <Text style={[estilos.erro, { color: custom.expense }]}>{erro}</Text>
+          ) : null}
+
+          <Button
+            mode="contained"
+            onPress={handleLogin}
+            disabled={carregando}
+            contentStyle={estilos.botaoConteudo}
+            style={estilos.botao}
+            labelStyle={estilos.botaoLabel}
+          >
+            {carregando ? <ActivityIndicator color="#fff" size={20} /> : 'Entrar'}
+          </Button>
+        </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const estilos = StyleSheet.create({
-  container: {
+  flex: {
     flex: 1,
-    backgroundColor: '#fff',
+  },
+  scroll: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 24,
   },
-  caixa: {
+  topo: {
     alignItems: 'center',
+    marginBottom: 48,
   },
   titulo: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#1a237e',
+    letterSpacing: 0.5,
     marginBottom: 8,
   },
   subtitulo: {
-    fontSize: 16,
-    color: '#555',
-    marginBottom: 32,
+    fontSize: 15,
+  },
+  formulario: {
+    gap: 16,
   },
   campo: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: '#c5cae9',
     borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    color: '#1a237e',
-    marginBottom: 16,
-    backgroundColor: '#f5f6ff',
+  },
+  erro: {
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: -8,
   },
   botao: {
-    width: '100%',
-    backgroundColor: '#1a237e',
+    marginTop: 8,
     borderRadius: 8,
-    padding: 14,
-    alignItems: 'center',
-    marginBottom: 16,
   },
-  textoBotao: {
-    color: '#fff',
+  botaoConteudo: {
+    paddingVertical: 6,
+  },
+  botaoLabel: {
     fontSize: 16,
     fontWeight: 'bold',
-  },
-  link: {
-    color: '#1a237e',
-    fontSize: 14,
-    textDecorationLine: 'underline',
+    letterSpacing: 0.5,
   },
 });

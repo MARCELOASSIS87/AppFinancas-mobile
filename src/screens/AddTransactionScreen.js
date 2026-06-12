@@ -1,53 +1,45 @@
 import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, ScrollView, Alert, Pressable } from 'react-native';
 import {
-  View,
   Text,
   TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ScrollView,
+  Button,
+  SegmentedButtons,
+  useTheme,
   ActivityIndicator,
-} from 'react-native';
+  Portal,
+  Modal,
+  List,
+  TouchableRipple,
+} from 'react-native-paper';
+import { DatePickerInput, registerTranslation, pt } from 'react-native-paper-dates';
 import api from '../services/api';
 
-const METODOS = ['Dinheiro', 'Cartão de Débito', 'Cartão de Crédito', 'Pix', 'Transferência'];
-const STATUS = ['Pago', 'Recebido', 'Pendente'];
+registerTranslation('pt', pt);
 
-// getLabel/getValue permitem usar com string[] ou {id,name}[]
-function CampoPicker({ label, opcoes, valor, onSelecionar, getLabel = (op) => op, getValue = (op) => op }) {
-  return (
-    <View style={estilos.grupoLabel}>
-      <Text style={estilos.label}>{label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-        {opcoes.map((op) => (
-          <TouchableOpacity
-            key={String(getValue(op))}
-            style={[estilos.chip, valor === getValue(op) && estilos.chipSelecionado]}
-            onPress={() => onSelecionar(getValue(op))}
-          >
-            <Text style={[estilos.chipTexto, valor === getValue(op) && estilos.chipTextoSelecionado]}>
-              {getLabel(op)}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
-    </View>
-  );
+function parseValor(str) {
+  const limpo = str.replace(/[^\d.,]/g, '');
+  const ultimaVirgula = limpo.lastIndexOf(',');
+  const ultimoPonto = limpo.lastIndexOf('.');
+  const posDecimal = Math.max(ultimaVirgula, ultimoPonto);
+  if (posDecimal === -1) return parseFloat(limpo) || 0;
+  const inteiro = limpo.slice(0, posDecimal).replace(/[.,]/g, '');
+  const decimal = limpo.slice(posDecimal + 1);
+  return parseFloat(`${inteiro}.${decimal}`) || 0;
 }
 
 export default function AddTransactionScreen({ navigation }) {
-  const hoje = new Date().toISOString().split('T')[0];
-  const [descricao, setDescricao] = useState('');
+  const [tipo, setTipo] = useState('despesa');
   const [valor, setValor] = useState('');
-  const [data, setData] = useState(hoje);
-  const [categoriaId, setCategoriaId] = useState(null);
+  const [descricao, setDescricao] = useState('');
+  const [categoria, setCategoria] = useState(null);
+  const [data, setData] = useState(new Date());
+  const [recorrente, setRecorrente] = useState('variavel');
+  const [status, setStatus] = useState('pago');
   const [categorias, setCategorias] = useState([]);
-  const [metodo, setMetodo] = useState('');
-  const [status, setStatus] = useState('');
-  const [tipo, setTipo] = useState('expense');
-  const [observacoes, setObservacoes] = useState('');
+  const [modalVisivel, setModalVisivel] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const { colors, custom } = useTheme();
 
   useEffect(() => {
     async function carregarCategorias() {
@@ -61,27 +53,28 @@ export default function AddTransactionScreen({ navigation }) {
     carregarCategorias();
   }, []);
 
+  const categoriasFiltradas = categorias.filter((c) => c.type === tipo);
+
+  function handleChangeTipo(novoTipo) {
+    setTipo(novoTipo);
+    setCategoria(null);
+  }
+
   async function handleSalvar() {
-    if (!descricao || !valor || !data || !categoriaId || !status) {
-      Alert.alert('Atenção', 'Preencha os campos obrigatórios: descrição, valor, data, categoria e status.');
-      return;
-    }
-    const valorNum = parseFloat(valor.replace(',', '.'));
-    if (isNaN(valorNum) || valorNum <= 0) {
-      Alert.alert('Atenção', 'Informe um valor válido.');
+    const valorNum = parseValor(valor);
+    if (!valor || isNaN(valorNum) || valorNum <= 0 || !descricao.trim() || !categoria) {
+      Alert.alert('Atenção', 'Preencha todos os campos obrigatórios.');
       return;
     }
     setCarregando(true);
     try {
       await api.post('/transactions', {
-        description: descricao,
+        date: data.toISOString(),
+        description: descricao.trim(),
         amount: valorNum,
-        date: data,
-        categoryId,
-        paymentMethod: metodo,
+        categoryId: categoria.id,
+        recorrente,
         status,
-        type: tipo,
-        notes: observacoes,
       });
       navigation.goBack();
     } catch (erro) {
@@ -92,141 +85,225 @@ export default function AddTransactionScreen({ navigation }) {
   }
 
   return (
-    <ScrollView style={estilos.container} keyboardShouldPersistTaps="handled">
-      <View style={estilos.tipoContainer}>
-        <TouchableOpacity
-          style={[estilos.tipoBotao, tipo === 'expense' && estilos.tipoDespesa]}
-          onPress={() => setTipo('expense')}
+    <View style={[estilos.container, { backgroundColor: colors.background }]}>
+      <ScrollView
+        contentContainerStyle={estilos.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Toggle Despesa / Receita */}
+        <SegmentedButtons
+          value={tipo}
+          onValueChange={handleChangeTipo}
+          buttons={[
+            { value: 'despesa', label: 'Despesa' },
+            { value: 'receita', label: 'Receita' },
+          ]}
+          style={estilos.segmentado}
+        />
+
+        {/* Valor */}
+        <TextInput
+          label="Valor"
+          value={valor}
+          onChangeText={setValor}
+          mode="outlined"
+          keyboardType="decimal-pad"
+          left={<TextInput.Affix text="R$" />}
+          style={estilos.campoValor}
+          contentStyle={estilos.campoValorTexto}
+        />
+
+        {/* Descrição */}
+        <TextInput
+          label="Descrição"
+          value={descricao}
+          onChangeText={setDescricao}
+          mode="outlined"
+          left={<TextInput.Icon icon="text" />}
+          style={estilos.campo}
+        />
+
+        {/* Categoria — abre modal */}
+        <Pressable onPress={() => setModalVisivel(true)}>
+          <View pointerEvents="none">
+            <TextInput
+              label="Categoria"
+              value={categoria?.name || ''}
+              mode="outlined"
+              editable={false}
+              placeholder="Selecione a categoria"
+              left={<TextInput.Icon icon="shape" />}
+              right={<TextInput.Icon icon="chevron-down" />}
+              style={estilos.campo}
+            />
+          </View>
+        </Pressable>
+
+        {/* Data */}
+        <DatePickerInput
+          locale="pt"
+          label="Data"
+          value={data}
+          onChange={(d) => d && setData(d)}
+          inputMode="start"
+          mode="outlined"
+          style={estilos.campo}
+        />
+
+        {/* Recorrente */}
+        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+          Tipo de gasto
+        </Text>
+        <SegmentedButtons
+          value={recorrente}
+          onValueChange={setRecorrente}
+          buttons={[
+            { value: 'fixo', label: 'Fixo' },
+            { value: 'variavel', label: 'Variável' },
+          ]}
+          style={estilos.segmentado}
+        />
+
+        {/* Status */}
+        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+          Situação
+        </Text>
+        <SegmentedButtons
+          value={status}
+          onValueChange={setStatus}
+          buttons={[
+            { value: 'pago', label: 'Pago' },
+            { value: 'pendente', label: 'Pendente' },
+          ]}
+          style={estilos.segmentado}
+        />
+
+        {/* Botão Salvar */}
+        <Button
+          mode="contained"
+          onPress={handleSalvar}
+          disabled={carregando}
+          contentStyle={estilos.botaoConteudo}
+          style={estilos.botao}
+          labelStyle={estilos.botaoLabel}
         >
-          <Text style={[estilos.tipoTexto, tipo === 'expense' && { color: '#fff' }]}>Despesa</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[estilos.tipoBotao, tipo === 'income' && estilos.tipoReceita]}
-          onPress={() => setTipo('income')}
+          {carregando ? <ActivityIndicator color="#fff" size={20} /> : 'Salvar'}
+        </Button>
+
+        <View style={{ height: 32 }} />
+      </ScrollView>
+
+      {/* Modal de categorias */}
+      <Portal>
+        <Modal
+          visible={modalVisivel}
+          onDismiss={() => setModalVisivel(false)}
+          contentContainerStyle={[estilos.modal, { backgroundColor: colors.surface }]}
         >
-          <Text style={[estilos.tipoTexto, tipo === 'income' && { color: '#fff' }]}>Receita</Text>
-        </TouchableOpacity>
-      </View>
-
-      <Text style={estilos.label}>Descrição *</Text>
-      <TextInput style={estilos.campo} value={descricao} onChangeText={setDescricao} placeholder="Ex: Supermercado" placeholderTextColor="#aaa" />
-
-      <Text style={estilos.label}>Valor (R$) *</Text>
-      <TextInput style={estilos.campo} value={valor} onChangeText={setValor} placeholder="0,00" placeholderTextColor="#aaa" keyboardType="decimal-pad" />
-
-      <Text style={estilos.label}>Data *</Text>
-      <TextInput style={estilos.campo} value={data} onChangeText={setData} placeholder="AAAA-MM-DD" placeholderTextColor="#aaa" />
-
-      <CampoPicker
-        label="Categoria *"
-        opcoes={categorias}
-        valor={categoriaId}
-        onSelecionar={setCategoriaId}
-        getLabel={(op) => op.name}
-        getValue={(op) => op.id}
-      />
-      <CampoPicker label="Método de Pagamento" opcoes={METODOS} valor={metodo} onSelecionar={setMetodo} />
-      <CampoPicker label="Status *" opcoes={STATUS} valor={status} onSelecionar={setStatus} />
-
-      <Text style={estilos.label}>Observações</Text>
-      <TextInput
-        style={[estilos.campo, { height: 80 }]}
-        value={observacoes}
-        onChangeText={setObservacoes}
-        placeholder="Opcional"
-        placeholderTextColor="#aaa"
-        multiline
-      />
-
-      <TouchableOpacity style={estilos.botaoSalvar} onPress={handleSalvar} disabled={carregando}>
-        {carregando ? <ActivityIndicator color="#fff" /> : <Text style={estilos.botaoTexto}>Salvar</Text>}
-      </TouchableOpacity>
-
-      <View style={{ height: 32 }} />
-    </ScrollView>
+          <Text style={[estilos.modalTitulo, { color: colors.onSurface }]}>
+            Escolha a categoria
+          </Text>
+          <ScrollView showsVerticalScrollIndicator={false} style={estilos.modalLista}>
+            {categoriasFiltradas.length === 0 ? (
+              <Text style={[estilos.modalVazio, { color: colors.onSurfaceVariant }]}>
+                Nenhuma categoria disponível.
+              </Text>
+            ) : (
+              categoriasFiltradas.map((cat) => (
+                <TouchableRipple
+                  key={cat.id}
+                  onPress={() => {
+                    setCategoria(cat);
+                    setModalVisivel(false);
+                  }}
+                  rippleColor="rgba(255,255,255,0.08)"
+                >
+                  <List.Item
+                    title={cat.name}
+                    titleStyle={{ color: colors.onSurface }}
+                    left={(props) => (
+                      <List.Icon
+                        {...props}
+                        icon="shape"
+                        color={
+                          categoria?.id === cat.id ? colors.primary : colors.onSurfaceVariant
+                        }
+                      />
+                    )}
+                    style={[
+                      estilos.modalItem,
+                      categoria?.id === cat.id && { backgroundColor: colors.surfaceVariant },
+                    ]}
+                  />
+                </TouchableRipple>
+              ))
+            )}
+          </ScrollView>
+        </Modal>
+      </Portal>
+    </View>
   );
 }
 
 const estilos = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f6ff',
-    padding: 16,
   },
-  tipoContainer: {
-    flexDirection: 'row',
+  scroll: {
+    padding: 20,
+  },
+  segmentado: {
+    marginBottom: 20,
+  },
+  campoValor: {
     marginBottom: 16,
-    borderRadius: 8,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#c5cae9',
   },
-  tipoBotao: {
-    flex: 1,
-    padding: 12,
-    alignItems: 'center',
-    backgroundColor: '#fff',
-  },
-  tipoDespesa: {
-    backgroundColor: '#c62828',
-  },
-  tipoReceita: {
-    backgroundColor: '#2e7d32',
-  },
-  tipoTexto: {
-    fontWeight: 'bold',
-    color: '#555',
-  },
-  grupoLabel: {
-    marginBottom: 4,
-  },
-  label: {
-    fontSize: 13,
-    color: '#1a237e',
-    fontWeight: '600',
-    marginBottom: 6,
-    marginTop: 4,
+  campoValorTexto: {
+    fontSize: 24,
   },
   campo: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#c5cae9',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 15,
-    color: '#1a237e',
-    marginBottom: 12,
+    marginBottom: 16,
   },
-  chip: {
-    borderWidth: 1,
-    borderColor: '#c5cae9',
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    marginRight: 8,
-    backgroundColor: '#fff',
+  labelSecao: {
+    fontSize: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    fontWeight: '600',
   },
-  chipSelecionado: {
-    backgroundColor: '#1a237e',
-    borderColor: '#1a237e',
-  },
-  chipTexto: {
-    color: '#555',
-    fontSize: 13,
-  },
-  chipTextoSelecionado: {
-    color: '#fff',
-  },
-  botaoSalvar: {
-    backgroundColor: '#1a237e',
-    borderRadius: 8,
-    padding: 14,
-    alignItems: 'center',
+  botao: {
     marginTop: 8,
+    borderRadius: 8,
   },
-  botaoTexto: {
-    color: '#fff',
+  botaoConteudo: {
+    paddingVertical: 6,
+  },
+  botaoLabel: {
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  modal: {
+    marginHorizontal: 24,
+    borderRadius: 16,
+    padding: 16,
+    maxHeight: '70%',
+  },
+  modalTitulo: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  modalLista: {
+    flexGrow: 0,
+  },
+  modalItem: {
+    borderRadius: 8,
+  },
+  modalVazio: {
+    textAlign: 'center',
+    padding: 24,
+    fontSize: 14,
   },
 });

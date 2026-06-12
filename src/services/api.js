@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: 'http://195.200.2.167:3000/api',
+  baseURL: 'https://apifinancas.locapocos.com.br/api',
 });
 
 api.interceptors.request.use(async (config) => {
