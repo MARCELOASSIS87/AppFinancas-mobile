@@ -19,6 +19,13 @@ function formatBRL(valor) {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function formatData(dateStr) {
+  const d = new Date(dateStr);
+  const dia = String(d.getUTCDate()).padStart(2, '0');
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${dia}/${mes}`;
+}
+
 function InicialCategoria({ inicial, bgColor, textColor }) {
   return (
     <View style={[estilos.inicialContainer, { backgroundColor: bgColor }]}>
@@ -72,7 +79,7 @@ export default function DashboardScreen({ navigation }) {
 
   const sortDesc = (arr) => [...arr].sort((a, b) => new Date(b.date) - new Date(a.date));
 
-  const pendentesSorted = sortDesc(pendentes);
+  const pendentesSorted = [...pendentes].sort((a, b) => new Date(a.date) - new Date(b.date));
   const pagasSorted = sortDesc(pagas);
 
   const saldoCor =
@@ -82,6 +89,12 @@ export default function DashboardScreen({ navigation }) {
     const isReceita = item.category?.type === 'receita';
     const valorCor = isReceita ? custom.income : custom.expense;
     const sinal = isReceita ? '+ ' : '- ';
+
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const dataTransacao = new Date(item.date);
+    dataTransacao.setHours(0, 0, 0, 0);
+    const vencida = item.status === 'pendente' && dataTransacao < hoje;
 
     return (
       <TouchableRipple
@@ -100,15 +113,28 @@ export default function DashboardScreen({ navigation }) {
             <Text style={[estilos.itemDescricao, { color: colors.onSurface }]} numberOfLines={1}>
               {item.description}
             </Text>
-            <Text
-              style={[estilos.itemSubtitulo, { color: colors.onSurfaceVariant }]}
-              numberOfLines={1}
-            >
-              {item.category?.name || '—'} · {item.recorrente === 'fixo' ? 'Fixo' : 'Variável'}
-            </Text>
+            <View style={estilos.itemSubtituloRow}>
+              {vencida && (
+                <MaterialCommunityIcons
+                  name="clock-alert"
+                  size={13}
+                  color={custom.expense}
+                  style={{ marginRight: 3 }}
+                />
+              )}
+              <Text
+                style={[estilos.itemSubtitulo, { color: colors.onSurfaceVariant }]}
+                numberOfLines={1}
+              >
+                <Text style={vencida ? { color: custom.expense, fontWeight: 'bold' } : undefined}>
+                  {formatData(item.date)}
+                </Text>
+                {' · '}{item.category?.name || '—'} · {item.recorrente === 'fixo' ? 'Fixo' : 'Variável'}
+              </Text>
+            </View>
           </View>
           <Text style={[estilos.itemValor, { color: valorCor }]}>
-            {sinal}{formatBRL(item.amount)}
+            {sinal}{formatBRL(parseFloat(item.amount) || 0)}
           </Text>
         </View>
       </TouchableRipple>
@@ -341,8 +367,13 @@ const estilos = StyleSheet.create({
     fontWeight: '500',
     marginBottom: 2,
   },
+  itemSubtituloRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   itemSubtitulo: {
     fontSize: 12,
+    flexShrink: 1,
   },
   itemValor: {
     fontSize: 15,
