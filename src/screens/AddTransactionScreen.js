@@ -57,7 +57,11 @@ export default function AddTransactionScreen({ navigation }) {
 
   function handleChangeTipo(novoTipo) {
     setTipo(novoTipo);
+    // Em ambos os sentidos reseta a categoria; ao voltar pra despesa
+    // restaura os campos extras nos valores padrão.
     setCategoria(null);
+    setRecorrente('variavel');
+    setStatus('pago');
   }
 
   async function handleSalvar() {
@@ -73,8 +77,10 @@ export default function AddTransactionScreen({ navigation }) {
         description: descricao.trim(),
         amount: valorNum,
         categoryId: categoria.id,
-        recorrente,
-        status,
+        // Receita não tem campos de fixo/variável nem situação:
+        // são sempre "variavel" e "pago".
+        recorrente: tipo === 'receita' ? 'variavel' : recorrente,
+        status: tipo === 'receita' ? 'pago' : status,
       });
       navigation.goBack();
     } catch (erro) {
@@ -151,33 +157,39 @@ export default function AddTransactionScreen({ navigation }) {
           style={estilos.campo}
         />
 
-        {/* Recorrente */}
-        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
-          Tipo de gasto
-        </Text>
-        <SegmentedButtons
-          value={recorrente}
-          onValueChange={setRecorrente}
-          buttons={[
-            { value: 'fixo', label: 'Fixo' },
-            { value: 'variavel', label: 'Variável' },
-          ]}
-          style={estilos.segmentado}
-        />
+        {/* Campos exclusivos de DESPESA: Fixo/Variável + Situação.
+            Receita não exibe nenhum dos dois. */}
+        {tipo === 'despesa' && (
+          <>
+            {/* Recorrente */}
+            <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+              Tipo de gasto
+            </Text>
+            <SegmentedButtons
+              value={recorrente}
+              onValueChange={setRecorrente}
+              buttons={[
+                { value: 'fixo', label: 'Fixo' },
+                { value: 'variavel', label: 'Variável' },
+              ]}
+              style={estilos.segmentado}
+            />
 
-        {/* Status */}
-        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
-          Situação
-        </Text>
-        <SegmentedButtons
-          value={status}
-          onValueChange={setStatus}
-          buttons={[
-            { value: 'pago', label: 'Pago' },
-            { value: 'pendente', label: 'Pendente' },
-          ]}
-          style={estilos.segmentado}
-        />
+            {/* Status */}
+            <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+              Situação
+            </Text>
+            <SegmentedButtons
+              value={status}
+              onValueChange={setStatus}
+              buttons={[
+                { value: 'pago', label: 'Pago' },
+                { value: 'pendente', label: 'Pendente' },
+              ]}
+              style={estilos.segmentado}
+            />
+          </>
+        )}
 
         {/* Botão Salvar */}
         <Button

@@ -64,11 +64,9 @@ export default function EditTransactionScreen({ navigation, route }) {
   }, []);
 
   const categoriasFiltradas = categorias.filter((c) => c.type === tipo);
-
-  function handleChangeTipo(novoTipo) {
-    setTipo(novoTipo);
-    setCategoria(null);
-  }
+  // O tipo é fixo na edição (definido pela transação original); por isso não há
+  // handleChangeTipo nem toggle — trocar o tipo mudaria a categoria e geraria
+  // inconsistência. Para mudar o tipo, exclua e crie uma nova.
 
   // ─── PUT /transactions/:id ────────────────────────────────────────────────
   async function handleSalvar() {
@@ -84,8 +82,9 @@ export default function EditTransactionScreen({ navigation, route }) {
         description: descricao.trim(),
         amount: valorNum,
         categoryId: categoria.id,
-        recorrente,
-        status,
+        // Receita não tem fixo/variável nem situação: sempre "variavel" e "pago".
+        recorrente: tipo === 'receita' ? 'variavel' : recorrente,
+        status: tipo === 'receita' ? 'pago' : status,
       });
       navigation.goBack();
     } catch (erro) {
@@ -130,16 +129,7 @@ export default function EditTransactionScreen({ navigation, route }) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Toggle Despesa / Receita */}
-        <SegmentedButtons
-          value={tipo}
-          onValueChange={handleChangeTipo}
-          buttons={[
-            { value: 'despesa', label: 'Despesa' },
-            { value: 'receita', label: 'Receita' },
-          ]}
-          style={estilos.segmentado}
-        />
+        {/* Sem toggle de tipo: o tipo é fixo na edição (mantém o da transação). */}
 
         {/* Valor */}
         <TextInput
@@ -190,33 +180,39 @@ export default function EditTransactionScreen({ navigation, route }) {
           style={estilos.campo}
         />
 
-        {/* Recorrente */}
-        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
-          Tipo de gasto
-        </Text>
-        <SegmentedButtons
-          value={recorrente}
-          onValueChange={setRecorrente}
-          buttons={[
-            { value: 'fixo', label: 'Fixo' },
-            { value: 'variavel', label: 'Variável' },
-          ]}
-          style={estilos.segmentado}
-        />
+        {/* Campos exclusivos de DESPESA: Fixo/Variável + Situação.
+            Receita não exibe nenhum dos dois. */}
+        {tipo === 'despesa' && (
+          <>
+            {/* Recorrente */}
+            <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+              Tipo de gasto
+            </Text>
+            <SegmentedButtons
+              value={recorrente}
+              onValueChange={setRecorrente}
+              buttons={[
+                { value: 'fixo', label: 'Fixo' },
+                { value: 'variavel', label: 'Variável' },
+              ]}
+              style={estilos.segmentado}
+            />
 
-        {/* Status */}
-        <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
-          Situação
-        </Text>
-        <SegmentedButtons
-          value={status}
-          onValueChange={setStatus}
-          buttons={[
-            { value: 'pago', label: 'Pago' },
-            { value: 'pendente', label: 'Pendente' },
-          ]}
-          style={estilos.segmentado}
-        />
+            {/* Status */}
+            <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+              Situação
+            </Text>
+            <SegmentedButtons
+              value={status}
+              onValueChange={setStatus}
+              buttons={[
+                { value: 'pago', label: 'Pago' },
+                { value: 'pendente', label: 'Pendente' },
+              ]}
+              style={estilos.segmentado}
+            />
+          </>
+        )}
 
         {/* Botão Salvar */}
         <Button
