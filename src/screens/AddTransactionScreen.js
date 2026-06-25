@@ -11,11 +11,23 @@ import {
   Modal,
   List,
   TouchableRipple,
+  Chip,
 } from 'react-native-paper';
 import { DatePickerInput, registerTranslation, pt } from 'react-native-paper-dates';
 import api from '../services/api';
 
 registerTranslation('pt', pt);
+
+// 0=domingo ... 6=sábado (mesma convenção do backend)
+const DIAS_SEMANA = [
+  { valor: 0, label: 'Dom' },
+  { valor: 1, label: 'Seg' },
+  { valor: 2, label: 'Ter' },
+  { valor: 3, label: 'Qua' },
+  { valor: 4, label: 'Qui' },
+  { valor: 5, label: 'Sex' },
+  { valor: 6, label: 'Sáb' },
+];
 
 function parseValor(str) {
   const limpo = str.replace(/[^\d.,]/g, '');
@@ -36,6 +48,10 @@ export default function AddTransactionScreen({ navigation }) {
   const [data, setData] = useState(new Date());
   const [recorrente, setRecorrente] = useState('variavel');
   const [status, setStatus] = useState('pago');
+  // Recorrência (só usada em despesa fixa)
+  const [frequencia, setFrequencia] = useState('mensal');
+  const [diaDoMes, setDiaDoMes] = useState('');
+  const [diaDaSemana, setDiaDaSemana] = useState(1);
   const [categorias, setCategorias] = useState([]);
   const [modalVisivel, setModalVisivel] = useState(false);
   const [carregando, setCarregando] = useState(false);
@@ -70,21 +86,54 @@ export default function AddTransactionScreen({ navigation }) {
       Alert.alert('Atenção', 'Preencha todos os campos obrigatórios.');
       return;
     }
+
+    // Despesa fixa = recorrência: vai pro endpoint /recurring.
+    const ehDespesaFixa = tipo === 'despesa' && recorrente === 'fixo';
+
+    // Validação extra: recorrência mensal exige um dia do mês válido (1-31).
+    // (Na semanal o diaDaSemana já tem default selecionado.)
+    if (ehDespesaFixa && frequencia === 'mensal') {
+      const dia = Number(diaDoMes);
+      if (!diaDoMes || isNaN(dia) || dia < 1 || dia > 31) {
+        Alert.alert('Atenção', 'Informe um dia do mês válido (1 a 31).');
+        return;
+      }
+    }
+
     setCarregando(true);
     try {
-      await api.post('/transactions', {
-        date: data.toISOString(),
-        description: descricao.trim(),
-        amount: valorNum,
-        categoryId: categoria.id,
-        // Receita não tem campos de fixo/variável nem situação:
-        // são sempre "variavel" e "pago".
-        recorrente: tipo === 'receita' ? 'variavel' : recorrente,
-        status: tipo === 'receita' ? 'pago' : status,
-      });
-      navigation.goBack();
+      if (ehDespesaFixa) {
+        // ─── POST /recurring (gera 12 meses no backend) ───
+        await api.post('/recurring', {
+          description: descricao.trim(),
+          amount: valorNum,
+          categoryId: categoria.id,
+          frequency: frequencia,
+          dayOfMonth: frequencia === 'mensal' ? Number(diaDoMes) : null,
+          dayOfWeek: frequencia === 'semanal' ? diaDaSemana : null,
+          startDate: data.toISOString(),
+        });
+        Alert.alert(
+          'Despesa fixa criada!',
+          'Foram gerados os próximos 12 meses.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
+      } else {
+        // ─── POST /transactions (lançamento único: variável ou receita) ───
+        await api.post('/transactions', {
+          date: data.toISOString(),
+          description: descricao.trim(),
+          amount: valorNum,
+          categoryId: categoria.id,
+          // Receita não tem campos de fixo/variável nem situação:
+          // são sempre "variavel" e "pago".
+          recorrente: tipo === 'receita' ? 'variavel' : recorrente,
+          status: tipo === 'receita' ? 'pago' : status,
+        });
+        navigation.goBack();
+      }
     } catch (erro) {
-      Alert.alert('Erro', erro.response?.data?.message || 'Não foi possível salvar a transação.');
+      Alert.alert('Erro', erro.response?.data?.message || 'Não foi possível salvar.');
     } finally {
       setCarregando(false);
     }
@@ -175,19 +224,83 @@ export default function AddTransactionScreen({ navigation }) {
               style={estilos.segmentado}
             />
 
-            {/* Status */}
-            <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
-              Situação
-            </Text>
-            <SegmentedButtons
-              value={status}
-              onValueChange={setStatus}
-              buttons={[
-                { value: 'pago', label: 'Pago' },
-                { value: 'pendente', label: 'Pendente' },
-              ]}
-              style={estilos.segmentado}
-            />
+            {/* ─── RECORRÊNCIA: só quando despesa + fixo ─── */}
+            {recorrente === 'fixo' && (
+              <>
+                <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+                  Frequência
+                </Text>
+                <SegmentedButtons
+                  value={frequencia}
+                  onValueChange={setFrequencia}
+                  buttons={[
+                    { value: 'mensal', label: 'Mensal' },
+                    { value: 'semanal', label: 'Semanal' },
+                  ]}
+                  style={estilos.segmentado}
+                />
+
+                {frequencia === 'mensal' ? (
+                  <TextInput
+                    label="Dia do mês"
+                    value={diaDoMes}
+                    onChangeText={(t) => setDiaDoMes(t.replace(/[^\d]/g, ''))}
+                    mode="outlined"
+                    keyboardType="number-pad"
+                    placeholder="Ex: 10"
+                    left={<TextInput.Icon icon="calendar-month" />}
+                    style={estilos.campo}
+                  />
+                ) : (
+                  <>
+                    <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+                      Dia da semana
+                    </Text>
+                    <View style={estilos.diasSemanaRow}>
+                      {DIAS_SEMANA.map((dia) => {
+                        const selecionado = diaDaSemana === dia.valor;
+                        return (
+                          <Chip
+                            key={dia.valor}
+                            selected={selecionado}
+                            showSelectedCheck={false}
+                            onPress={() => setDiaDaSemana(dia.valor)}
+                            style={[
+                              estilos.diaChip,
+                              selecionado && { backgroundColor: colors.primaryContainer },
+                            ]}
+                            textStyle={{
+                              color: selecionado ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                            }}
+                          >
+                            {dia.label}
+                          </Chip>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+              </>
+            )}
+
+            {/* Status — só na despesa variável. Na fixa o backend gera as
+                ocorrências como pendentes, então não faz sentido escolher. */}
+            {recorrente !== 'fixo' && (
+              <>
+                <Text style={[estilos.labelSecao, { color: colors.onSurfaceVariant }]}>
+                  Situação
+                </Text>
+                <SegmentedButtons
+                  value={status}
+                  onValueChange={setStatus}
+                  buttons={[
+                    { value: 'pago', label: 'Pago' },
+                    { value: 'pendente', label: 'Pendente' },
+                  ]}
+                  style={estilos.segmentado}
+                />
+              </>
+            )}
           </>
         )}
 
@@ -283,6 +396,15 @@ const estilos = StyleSheet.create({
     letterSpacing: 0.8,
     marginBottom: 8,
     fontWeight: '600',
+  },
+  diasSemanaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 20,
+  },
+  diaChip: {
+    marginBottom: 4,
   },
   botao: {
     marginTop: 8,
